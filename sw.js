@@ -1,4 +1,4 @@
-const V = 'echo-v8';
+const V = 'echo-v9';
 const SHELL = ['./conversation.js', './', 'index.html', 'styles.css', 'app.js', 'remote-display.js', 'remote-client.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'multi-speech.js', 'customizer.js', 'customizer.css', 'charstudio.js', 'charstudio.css', 'rb-avatar.js', 'tpl-thumbs.jpg', 'echo-character.glb'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));

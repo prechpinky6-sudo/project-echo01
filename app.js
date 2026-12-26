@@ -257,6 +257,18 @@ let speakRes = null, state = 'idle', beat = 0;
 function setState(s) { state = s; document.body.dataset.state = s; $('#statusTxt').textContent = { idle: 'Idle', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking…' }[s]; }
 function loadVoices() { voices = synth ? synth.getVoices() : []; renderVoices(); }
 if (synth) { synth.onvoiceschanged = loadVoices; }
+const MALE_RE = /\b(male|david|mark|guy|george|james|daniel|ryan|alex|fred|tom|paul|richard|christopher|eric|liam|oliver|matthew|stefan|jorge|diego|thomas|hans|luca|klaus)\b|x-(iol|iom|tpd|rjs|gbb|gbd|afm|efm|ird)\b/i, FEMALE_RE = /\b(female|zira|samantha|susan|hazel|karen|moira|victoria|fiona|kate|serena|aria|jenny|libby|sonia|catherine|helena|laura|paulina|amelie|anna|elsa|alice)\b|x-(sfg|iob|iog|tpc|tpf|gba|gbc|gbg|afn|efn|ird)\b/i;
+const charGender = () => (window.echoAvatar && window.echoAvatar.gender) || null; // 'm' | 'f' of the Character Studio character on stage
+function voiceFor(lg) { // manual choice wins; otherwise prefer a voice whose gender matches the character
+  const man = settings.voiceURI && voices.find(v => v.voiceURI === settings.voiceURI); if (man && lg === settings.lang) return man;
+  const lp = lg.slice(0, 2).toLowerCase(), list = voices.filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lp)), g = charGender();
+  if (g) { const rx = g === 'm' ? MALE_RE : FEMALE_RE, c = list.filter(v => rx.test(v.name + ' ' + v.voiceURI)); if (c.length) return c.find(v => v.lang.replace('_', '-').toLowerCase() === lg.toLowerCase()) || c[0]; }
+  return (lg === settings.lang ? pickVoice() : list[0]) || null;
+}
+function pitchFor(v) { // when no voice of the right gender exists, shift pitch so a male character does not sound female
+  const g = charGender(), p = settings.pitch; if (!g || (settings.voiceURI && v && v.voiceURI === settings.voiceURI)) return p;
+  const nm = v ? v.name + ' ' + v.voiceURI : ''; if (g === 'm') return MALE_RE.test(nm) ? p : Math.max(.1, p * .72); return MALE_RE.test(nm) && !FEMALE_RE.test(nm) ? Math.min(2, p * 1.3) : p;
+}
 function pickVoice() { return voices.find(v => v.voiceURI === settings.voiceURI) || voices.find(v => v.lang === settings.lang) || voices.find(v => v.lang.startsWith(settings.lang.slice(0, 2))) || null; }
 function stopSpeaking() { llmAbort?.abort(); llmAbort = null; if (speakRes) saidEnd = performance.now(); const r = speakRes; speakRes = null; if (synth) synth.cancel(); lip.active = false; dispatchEvent(new Event('echo:hush')); if (state === 'speaking') setState('idle'); if (r) r(); }
 function speakAsync(text) {
@@ -272,7 +284,7 @@ function speakAsync(text) {
     }
     const next = () => {
       if (speakRes !== res) return; if (i >= parts.length) return finish();
-      const t = parts[i++], u = new SpeechSynthesisUtterance(t), lg = speechLang(clean), v = lg === settings.lang ? pickVoice() : voices.find(x => x.lang.replace('_', '-').startsWith(lg.slice(0, 2))); if (v) u.voice = v; u.lang = v ? v.lang : lg; u.rate = settings.rate; u.pitch = settings.pitch;
+      const t = parts[i++], u = new SpeechSynthesisUtterance(t), lg = speechLang(clean), v = voiceFor(lg); if (v) u.voice = v; u.lang = v ? v.lang : lg; u.rate = settings.rate; u.pitch = pitchFor(v);
       let wd = null, moved = false; // a voice engine that stalls must never leave ECHO stuck "speaking" (that would mute the microphone for good)
       const advance = () => { if (moved) return; moved = true; clearTimeout(wd); lip.active = false; next(); };
       u.onstart = () => { startLip(t); clearTimeout(wd); wd = setTimeout(advance, Math.max(5000, t.length / (5 * settings.rate) * 1000 + 3000)); };

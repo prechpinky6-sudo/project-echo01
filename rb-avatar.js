@@ -74,6 +74,11 @@ export function createRB(env) {
       }
       this.ref = c ? [sr / c, sg / c, sb / c] : [150, 110, 90];
     }
+    strip(m) { // paint baked clothes areas (mask m, 1 byte per pixel, or null) with the skin colour
+      if (!this.base) { this.base = new Uint8ClampedArray(this.orig.data); this.baseMask = this.mask.slice(); }
+      const d = this.orig.data; d.set(this.base); this.mask.set(this.baseMask);
+      if (m) { const R = this.ref; for (let i = 0; i < m.length; i++) if (m[i]) { const j = i * 4; d[j] = R[0]; d[j + 1] = R[1]; d[j + 2] = R[2]; d[j + 3] = 255; this.mask[i] = 255; } }
+    }
     tint(target) { // target hex or null (restore). Keeps shading: pixel * target / reference
       const o = this.orig.data, out = this.cx.createImageData(this.W, this.H), d = out.data, n = this.W * this.H;
       if (!target) d.set(o);
@@ -266,11 +271,11 @@ export function createRB(env) {
       tank: { f: (g, a, y) => tor(g, y, pelvis.y - 3) && g !== 'clav', off: 1.0 },
       jacket: { f: (g, a, y) => tor(g, y, pelvis.y - 9) || (g === 'uarm') || (g === 'farm' && a < .95), off: 1.7 },
       crop: { f: (g, a, y) => tor(g, y, waistY - 1) || (g === 'uarm' && a < .5), off: 1.0 },
-      dashiki: { f: (g, a, y) => tor(g, y, waistY - 2) || (g === 'uarm' && a < .75), off: 1.9, skirt: { to: 'thigh', flare: .22, extra: 1.9 } },
-      kaftan: { f: (g, a, y) => tor(g, y, waistY - 2) || (g === 'uarm') || (g === 'farm' && a < .6), off: 2.2, skirt: { to: 'ankle', flare: .3, extra: 2.2 } },
-      agbada: { f: (g, a, y) => tor(g, y, waistY - 2) || (g === 'uarm') || (g === 'farm' && a < .98), off: 3.4, skirt: { to: 'ankle', flare: .5, extra: 3.4 } },
-      dress: { f: (g, a, y) => tor(g, y, waistY - 1) || (g === 'uarm' && a < .35), off: 1.0, skirt: { to: 'knee', flare: .35, extra: 1.0 } },
-      gown: { f: (g, a, y) => tor(g, y, waistY - 1) || (g === 'uarm' && a < .35), off: 1.0, skirt: { to: 'ankle', flare: .3, extra: 1.0 } },
+      dashiki: { f: (g, a, y) => tor(g, y, waistY - 10) || (g === 'uarm' && a < .75), off: 1.9, skirt: { to: 'thigh', flare: .22, extra: 1.9 } },
+      kaftan: { f: (g, a, y) => tor(g, y, waistY - 10) || (g === 'uarm') || (g === 'farm' && a < .6), off: 2.2, skirt: { to: 'ankle', flare: .3, extra: 2.2 } },
+      agbada: { f: (g, a, y) => tor(g, y, waistY - 10) || (g === 'uarm') || (g === 'farm' && a < .98), off: 3.4, skirt: { to: 'ankle', flare: .5, extra: 3.4 } },
+      dress: { f: (g, a, y) => tor(g, y, waistY - 10) || (g === 'uarm' && a < .35), off: 1.0, skirt: { to: 'knee', flare: .35, extra: 1.0 } },
+      gown: { f: (g, a, y) => tor(g, y, waistY - 10) || (g === 'uarm' && a < .35), off: 1.0, skirt: { to: 'ankle', flare: .3, extra: 1.0 } },
       trousers: { f: (g, a, y) => (g === 'pelvis' && y < waistY) || (g === 'spine' && y < waistY) || (g === 'thigh') || (g === 'calf' && a < .97), off: .85 },
       shorts: { f: (g, a, y) => (g === 'pelvis' && y < waistY) || (g === 'spine' && y < waistY) || (g === 'thigh' && a < .5), off: .9 },
       skirt: { f: () => false, off: 0, skirt: { to: 'knee', flare: .35, extra: .9 } },
@@ -306,7 +311,20 @@ export function createRB(env) {
       const g1 = def.off ? shell(def) : null; if (g1) mk(g1); if (def.skirt) mk(skirtGeo(def.skirt)); garments[slot] = meshes; deform();
     }
     const applyOutfit = () => ['top', 'bottom', 'full', 'shoes'].forEach(applyGarment);
-    avatar.setSlot = null;
+    /* the template's own clothes are painted into its skin texture: wherever a new garment covers, repaint that area as bare skin so the old clothes cannot show through */
+    function stripBaked() {
+      const B = mustBody(); if (!B) return; const defs = [];
+      const TOP = (g, a, y) => g === 'spine' || g === 'clav' || g === 'uarm' || g === 'farm' || (g === 'pelvis' && y > waistY), BOT = (g, a, y) => g === 'pelvis' || g === 'thigh' || g === 'calf', FOOT = (g, a, y) => g === 'foot' || (g === 'calf' && y < ankleY + 5);
+      ['top', 'bottom', 'full', 'shoes'].forEach(sl => { if (!garments[sl] || !garmentDefs[P.outfit[sl].t]) return; if (sl === 'top') defs.push(TOP); else if (sl === 'bottom') defs.push(BOT); else if (sl === 'full') defs.push(TOP, BOT); else defs.push(FOOT); });
+      if (!defs.length) { B.strip(null); B.tint(P.skin); return; }
+      const cv = mkCanvas(B.W, B.H), cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.strokeStyle = '#fff'; cx.lineWidth = 3; cx.lineJoin = 'round';
+      vinfo.forEach(({ m, grp, arm, p }) => { if (m.material.name !== 'body' || !m.geometry.attributes.uv) return; const idx = m.geometry.index.array, uv = m.geometry.attributes.uv.array;
+        for (let t = 0; t < idx.length; t += 3) { const v = [idx[t], idx[t + 1], idx[t + 2]]; if (!defs.some(f => v.every(i => f(grp[i], arm[i], p[i * 3 + 1])))) continue;
+          cx.beginPath(); v.forEach((i, k) => { const x = uv[i * 2] * B.W, y = uv[i * 2 + 1] * B.H; k ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.closePath(); cx.fill(); cx.stroke(); } });
+      const id = cx.getImageData(0, 0, B.W, B.H).data, mk = new Uint8Array(B.W * B.H); for (let i = 0; i < mk.length; i++) mk[i] = id[i * 4 + 3] > 60 ? 1 : 0;
+      B.strip(mk); B.tint(P.skin);
+    }
+    avatar.gender = T.g; avatar.setSlot = null;
 
     /* ---- accessories ---- */
     const accObjs = {}; const stdM = (c, o = {}) => patch(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .4, metalness: .6 }, o)));
@@ -382,7 +400,8 @@ export function createRB(env) {
       Object.assign(P, JSON.parse(JSON.stringify(np))); const ch = {}; for (const k in sec) { const s = JSON.stringify(sec[k](P)); ch[k] = last[k] !== s; last[k] = s; }
       if (ch.geom) { deform(); setHeight(); applyOutfit(); }
       else { if (ch.top) applyGarment('top'); if (ch.bottom) applyGarment('bottom'); if (ch.full) applyGarment('full'); if (ch.shoes) applyGarment('shoes'); }
-      if (ch.skin) { const B = mustBody(); B && B.tint(P.skin); }
+      if (ch.geom || ch.top || ch.bottom || ch.full || ch.shoes) stripBaked(); else if (ch.skin) { const B = mustBody(); B && B.tint(P.skin); }
+      if (ch.skin && (ch.geom || ch.top || ch.bottom || ch.full || ch.shoes)) { /* tint already applied */ }
       if (ch.hair) applyHair(); if (ch.head) await refreshHead();
       for (const k of Object.keys(P.acc)) { const s = JSON.stringify(P.acc[k]) + (ch.geom ? 'g' : ''); if (last['a' + k] !== s) { last['a' + k] = s; applyAcc(k); } }
     };
