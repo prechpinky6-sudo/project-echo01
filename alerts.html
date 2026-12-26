@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECHO Alerts</title><link rel="manifest" href="alerts.webmanifest">
+<style>body{background:#050a12;color:#e8f4ff;font:16px system-ui;max-width:520px;margin:auto;padding:16px}input,button{font:inherit;padding:12px;margin:4px 0;border-radius:10px;border:1px solid #246;background:#0b1626;color:inherit}input[type=password]{width:100%;box-sizing:border-box}li{margin:10px 0}</style>
+<h2>ECHO Security Alerts</h2><p id="msg"></p>
+<div id="login"><input id="pw" type="password" placeholder="Owner password"><button id="go">Sign in</button></div>
+<div id="app" hidden><button id="push">Turn on push notifications</button> <button id="out">Sign out</button><p id="cats"></p><h3>Activity history</h3><ul id="log"></ul></div>
+<script>
+const $=i=>document.getElementById(i);let token=sessionStorage.alerts||'',data,timer;
+const say=t=>$('msg').textContent=t;
+async function api(p,body){const r=await fetch('/api/alerts/'+p,{method:body?'POST':'GET',headers:{'x-alerts':token},body:body&&JSON.stringify(body)});const j=await r.json();if(!r.ok){if(r.status===401&&p!=='login')show(false);throw new Error(j.error)}return j}
+function show(on){$('login').hidden=on;$('app').hidden=!on;clearInterval(timer);if(on)timer=setInterval(load,4000)}
+function draw(j){data=j;$('log').replaceChildren(...j.log.map(a=>{const l=document.createElement('li');l.textContent=`${a.text} · ${a.device} · ${new Date(a.t).toLocaleString()}`;return l}));
+if(!j.log.length)$('log').textContent='No activity yet.';
+$('cats').replaceChildren(...Object.entries(j.on).map(([k,v])=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=v;c.onchange=()=>api('settings',{[k]:c.checked}).then(draw).catch(e=>say(e.message));l.append(c,' '+{login:'Login',pairing:'Pairing',status:'Device status'}[k]+'  ');return l}))}
+const load=()=>api('list').then(j=>{draw(j);say('')}).catch(e=>say(e.message));
+$('go').onclick=async()=>{try{localStorage.dev||=crypto.randomUUID();const ua=navigator.userAgent,name=(/iPhone|iPad|Android|Windows|Mac/.exec(ua)||['Device'])[0]+' browser';
+token=(await api('login',{password:$('pw').value,deviceId:localStorage.dev,name})).token;sessionStorage.alerts=token;$('pw').value='';show(true);load()}catch(e){say(e.message)}};
+$('out').onclick=async()=>{await api('logout',{}).catch(()=>{});token=sessionStorage.alerts='';show(false)};
+$('push').onclick=async()=>{try{if(!('PushManager'in window))throw new Error('Push is not available in this browser. On iPhone, add this page to the Home Screen first.');
+if(await Notification.requestPermission()!=='granted')throw new Error('Notification permission was not allowed.');
+await navigator.serviceWorker.register('sw.js');const reg=await navigator.serviceWorker.ready;
+const k=Uint8Array.from(atob(data.key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const s=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});
+await api('subscribe',{endpoint:s.endpoint});say('Push is on for this device.')}catch(e){say(e.message)}};
+if(token){show(true);load()}
+</script>

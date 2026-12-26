@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04070d">
+<title>PROJECT ECHO</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="customizer.css">
+<link rel="stylesheet" href="charstudio.css">
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body data-screen="home">
+<canvas id="stage"></canvas>
+
+<div id="lock" class="overlay hidden">
+  <div class="panel lockbox">
+    <div class="logo big"></div>
+    <h2>PROJECT ECHO is locked</h2>
+    <input id="pinIn" type="password" placeholder="Password / PIN" autocomplete="current-password">
+    <div class="row"><button id="pinGo" class="primary">Unlock</button><button id="bioGo" class="hidden">Use biometrics</button><button id="lockCancel" class="hidden">Cancel</button></div>
+    <p id="lockMsg" class="muted"></p>
+  </div>
+</div>
+
+<header id="topbar">
+  <div class="brand"><span class="logo"></span>PROJECT <b>ECHO</b></div>
+  <button id="modeChip" class="chip" title="Switch mode"></button>
+  <button id="menuBtn" aria-label="Menu">☰</button>
+</header>
+<div id="aiBanner"></div>
+
+<nav id="drawer" class="hidden">
+  <button id="csNav">✨ Character Studio</button>
+  <button data-go="home">Home</button><button data-go="stage">Echo (hologram)</button><button data-go="chat">Conversation</button>
+  <button data-go="identity">Identity creation</button><button data-go="voice">Voice settings</button><button data-go="look">Appearance</button>
+  <button data-go="docs">Documents &amp; presentations</button><button data-go="history">Session history</button>
+  <button data-go="security">Security &amp; privacy</button><button data-go="remote">Remote control</button><button data-go="dash">Owner dashboard</button>
+</nav>
+
+<main>
+<!-- HOME -->
+<section class="screen" id="s-home">
+  <div class="panel hero">
+    <h1>Your digital self,<br><span class="glow">as a hologram.</span></h1>
+    <p class="muted">Create a 3D presence that listens, speaks and presents for you — always clearly labelled when it is an AI.</p>
+    <div class="modes">
+      <button class="modecard" data-mode="ai"><b>AI Digital Presence</b><span>Your authorised AI representative answers when you are away. Always identifies itself as AI.</span></button>
+      <button class="modecard" data-mode="live"><b>Live Human Presence</b><span>You are really present. Your avatar mirrors your voice from your microphone.</span></button>
+    </div>
+    <div class="row wrap">
+      <button class="primary" data-go="stage">Meet Echo</button>
+      <button id="csHome">✨ Character Studio</button>
+      <button data-go="identity">Create identity</button>
+      <button data-go="docs">Upload a presentation</button>
+      <button id="installBtn" class="hidden">Install app</button>
+    </div>
+  </div>
+  <div class="panel"><h3>Stage 1 status</h3><p class="muted small">Everything listed on the dashboard is checked live on your device. Features that need a server (remote control, device alerts, live streaming to others, voice cloning) are not simulated — see Owner dashboard.</p></div>
+</section>
+
+<!-- STAGE -->
+<section class="screen" id="s-stage">
+  <div id="presBar" class="panel hidden">
+    <div class="small muted" id="presTitle"></div>
+    <div id="presSlide"></div>
+    <div class="row wrap">
+      <button id="presPrev">⏮ Prev</button><button id="presPause">⏸ Pause</button><button id="presNext">Next ⏭</button><button id="presStop">■ Stop</button>
+    </div>
+    <video id="presVideo" class="hidden" controls playsinline></video>
+  </div>
+  <div id="dock">
+    <div id="statusLine"><span id="statusDot"></span><span id="statusTxt">Idle</span></div>
+    <div id="caption"></div>
+    <div class="row inputrow">
+      <button id="micBtn" class="mic" aria-label="Talk">🎤</button>
+      <input id="stageIn" type="text" placeholder="Type to Echo…" autocomplete="off">
+      <button id="stageSend" class="primary">Send</button>
+    </div>
+    <div class="row wrap tools">
+      <button id="stopSpeak">■ Stop voice</button>
+      <button id="muteBtn">🔊 Voice on</button>
+      <button id="rotBtn">⟳ Auto-rotate</button>
+      <button id="resetCam">◎ Reset view</button>
+      <button id="czBtn">👗 Wardrobe &amp; Studio</button>
+    </div>
+  </div>
+  <div id="disc" class="panel hidden"><h3>Identity disconnected</h3><p class="muted">The avatar, microphone and AI are switched off.</p><button id="reconnect" class="primary">Reconnect…</button></div>
+</section>
+
+<!-- CHAT -->
+<section class="screen" id="s-chat">
+  <div class="panel col"><h2>Conversation</h2>
+    <div id="chatLog" class="log"></div>
+    <div class="row inputrow"><button id="micBtn2" class="mic">🎤</button><input id="chatIn" type="text" placeholder="Message…" autocomplete="off"><button id="chatSend" class="primary">Send</button></div>
+    <p class="muted small" id="chatHint"></p>
+  </div>
+</section>
+
+<!-- IDENTITY -->
+<section class="screen" id="s-identity">
+  <div class="panel"><h2>Identity</h2>
+    <label>Your name (the owner)<input data-set="owner" type="text" placeholder="e.g. Ada Okafor"></label>
+    <label>Name of your digital human<input data-set="name" type="text"></label>
+  </div>
+  <div class="panel"><h3>1 · Import a 3D character (GLB / GLTF)</h3>
+    <p class="muted small">The built-in character loads by default. If you import your own file, it is stored untouched on this device and reloaded each time. Use <b>.glb</b> (or a .gltf with embedded data). Models with ARKit / Oculus viseme morph targets (Ready Player Me, Avaturn, MetaHuman exports…) get true lip sync.</p>
+    <div class="row wrap"><label class="filebtn">Choose model<input id="glbIn" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden></label><button id="glbReset">Use built-in figure</button></div>
+    <pre id="modelInfo" class="info">Loading the built-in character…</pre>
+  </div>
+  <div class="panel"><h3>2 · Guided camera scan</h3>
+    <p class="muted small">Captures front, left and right photos on this device (never uploaded) and samples your skin tone for the built-in figure. Turning photos into a 3D face mesh needs a reconstruction pipeline that is not in Stage 1.</p>
+    <div id="scanBox"><video id="scanVid" playsinline muted></video><div id="scanOval"></div></div>
+    <div class="row wrap"><button id="scanStart">Start camera</button><button id="scanShot" class="primary" disabled>Capture</button><button id="scanStop" disabled>Stop</button></div>
+    <p id="scanStep" class="small"></p>
+    <div id="thumbs" class="row"></div>
+    <button id="useSkin" class="hidden">Apply my skin tone</button>
+  </div>
+</section>
+
+<!-- VOICE -->
+<section class="screen" id="s-voice">
+  <div class="panel"><h2>Voice</h2>
+    <label>Language &amp; accent (listening and preferred voice)<select data-set="lang" id="langSel"></select></label>
+    <label>Voice <select id="voiceSel"></select></label>
+    <label class="check"><input id="allVoices" type="checkbox"> Show voices for all languages</label>
+    <label>Speed <input data-set="rate" type="range" min="0.6" max="1.5" step="0.05"></label>
+    <label>Pitch <input data-set="pitch" type="range" min="0.5" max="1.6" step="0.05"></label>
+    <div class="row wrap"><button id="testVoice" class="primary">Test voice</button><button id="testMic">Test microphone</button></div>
+    <p class="muted small" id="voiceInfo"></p>
+  </div>
+  <div class="panel"><h3>Voice cloning</h3>
+    <p class="muted small"><b>Not available in Stage 1.</b> Cloning needs a speech model that cannot run free in a browser. When added it will require your recorded consent sample, work only for your own voice, and I will tell you the cost first. Today you choose from voices installed on your device.</p>
+    <button disabled>Clone my voice (Stage 3)</button>
+  </div>
+</section>
+
+<!-- LOOK -->
+<section class="screen" id="s-look">
+  <div class="panel"><h2>Appearance</h2>
+    <label>Display style<select data-set="style"><option value="holo">Holographic</option><option value="real">Plain realistic lighting</option></select></label>
+    <label>Hologram colour<input data-set="holo" type="color"></label>
+    <label>Glow strength<input data-set="holoStrength" type="range" min="0" max="1.5" step="0.05"></label>
+    <label class="check"><input data-set="scan" type="checkbox"> Scanlines</label>
+    <label class="check"><input data-set="platform" type="checkbox"> Projector platform, beam &amp; particles</label>
+    <label>Size<input data-set="scale" type="range" min="0.7" max="1.3" step="0.02"></label>
+    <label class="check"><input data-set="autoRotate" type="checkbox"> Slow auto-rotate (360°). Drag / pinch the stage to rotate and zoom.</label>
+    <label>Performance<select data-set="quality"><option value="auto">Auto</option><option value="low">Battery saver</option><option value="high">High quality</option></select></label>
+  </div>
+  <div class="panel"><h3>Character</h3>
+    <p class="muted small" id="lookNote"></p>
+    <button id="czBtn2" class="primary">👗 Wardrobe &amp; Studio character — face photo, hair, clothes, shoes, colours</button>
+    <div id="procPickers">
+    <label>Skin<input data-set="skin" type="color"></label>
+    <label>Hair colour<input data-set="hair" type="color"></label>
+    <label>Hairstyle<select data-set="hairStyle"><option value="short">Short</option><option value="long">Long</option><option value="afro">Afro</option><option value="bald">None</option></select></label>
+    <label>Top<input data-set="top" type="color"></label>
+    <label>Trousers / skirt<input data-set="bottom" type="color"></label>
+    </div>
+  </div>
+</section>
+
+<!-- DOCS -->
+<section class="screen" id="s-docs">
+  <div class="panel"><h2>Documents &amp; presentations</h2>
+    <p class="muted small">Supported: .pptx (uses speaker notes if present), .pdf (text), .docx, .txt, .md, .csv, .json. Also video/image files for show-and-tell (kept for this session only).</p>
+    <label class="filebtn primary">Upload files<input id="docIn" type="file" multiple hidden accept=".pptx,.pdf,.docx,.txt,.md,.csv,.json,video/*,image/*"></label>
+    <p id="docMsg" class="muted small"></p>
+    <div id="docList"></div>
+  </div>
+</section>
+
+<!-- HISTORY -->
+<section class="screen" id="s-history">
+  <div class="panel"><h2>Session history</h2>
+    <label class="check"><input data-set="historyOn" type="checkbox"> Save conversation transcripts on this device (audio is never recorded)</label>
+    <div class="row wrap"><button id="histExport">Export JSON</button><button id="histClear">Delete all</button></div>
+    <div id="histList"></div>
+  </div>
+</section>
+
+<!-- SECURITY -->
+<section class="screen" id="s-security">
+  <div class="panel"><h2>Security &amp; privacy</h2>
+    <h3>Password / PIN <span id="pinState" class="tag"></span></h3>
+    <p class="muted small">Encrypts history, documents, memory and AI settings on this device (AES-GCM). If you forget it, that data cannot be recovered.</p>
+    <label>Current password <input id="pinOld" type="password" autocomplete="current-password" placeholder="(only when changing / removing)"></label>
+    <label>New password (6+ characters)<input id="pinNew" type="password" autocomplete="new-password"></label>
+    <div class="row wrap"><button id="pinSet" class="primary">Set / change</button><button id="pinRemove">Remove</button></div>
+    <h3>Biometrics <span id="bioState" class="tag"></span></h3>
+    <p class="muted small">Uses your phone's own fingerprint / face / screen-lock check to unlock after the app locks. After a full restart with a password set, the password is required.</p>
+    <div class="row wrap"><button id="bioOn">Enable</button><button id="bioOff">Disable</button></div>
+    <label>Auto-lock after (minutes, 0 = never)<input data-set="autoLock" type="number" min="0" max="120"></label>
+    <div class="row wrap"><button id="lockNow">Lock now</button><button id="disconnectBtn">Disconnect identity</button></div>
+  </div>
+  <div class="panel"><h3>Permissions &amp; memory</h3>
+    <label class="check"><input data-set="memoryOn" type="checkbox"> Allow Echo to remember facts I ask it to (“remember that …”)</label>
+    <div id="memList"></div><button id="memClear">Forget everything</button>
+    <h3>AI brain</h3>
+    <label>Brain<select data-set="brain"><option value="offline">Built-in offline (limited, free)</option><option value="llm">My language-model endpoint</option></select></label>
+    <label>Endpoint URL (OpenAI-compatible)<input id="llmUrl" type="url" placeholder="http://localhost:11434/v1"></label>
+    <label>Model name<input id="llmModel" type="text" placeholder="llama3.2"></label>
+    <label>API key (optional, stored on this device only)<input id="llmKey" type="password" autocomplete="off"></label>
+    <div class="row wrap"><button id="llmSave" class="primary">Save</button><button id="llmTest">Test connection</button></div>
+    <p class="muted small">A local Ollama server is free. Cloud endpoints may charge you — Echo never calls one unless you enter it here. Browser permissions (mic, camera) are managed in your browser's site settings.</p>
+  </div>
+  <div class="panel"><h3>Privacy</h3>
+    <ul class="small muted"><li>No audio is recorded or saved.</li><li>Photos from the scan stay on this device.</li><li>Chrome's speech recognition may send speech to Google's servers (a browser feature).</li><li>New-device access alerts require a server account system — not in Stage 1, and not faked.</li></ul>
+    <button id="eraseAll" class="danger">Erase all Echo data on this device</button>
+  </div>
+</section>
+
+<!-- REMOTE -->
+<section class="screen" id="s-remote">
+  <div class="panel"><h2>Remote control <span id="remoteStatus" class="tag"></span></h2>
+    <p class="muted small">Lets <b>your own paired phone</b> control this display from any network: start/stop, speak, interrupt, instruct the AI, switch mode and run presentations. It needs an ECHO server (relay) — see the setup notes. Nothing is sent anywhere while this is off.</p>
+    <label class="check"><input id="remoteOn" type="checkbox"> Allow remote control of this display</label>
+    <label>Relay server address <span class="muted">(leave empty only if this page is served by your ECHO server)</span><input id="remoteBase" type="url" placeholder="https://your-echo-server.example.com"></label>
+    <label>Server access token <span class="muted">(only if you set ECHO_ACCESS_TOKEN on the server)</span><input id="remoteAccess" type="password" autocomplete="off"></label>
+    <button id="remoteSave" class="primary">Save &amp; connect</button>
+  </div>
+  <div class="panel"><h3>What a paired phone may do</h3>
+    <label class="check"><input id="rpPower" type="checkbox"> Start / stop ECHO</label>
+    <label class="check"><input id="rpSpeak" type="checkbox"> Make ECHO speak and send instructions to the AI</label>
+    <label class="check"><input id="rpPresent" type="checkbox"> Run and control presentations</label>
+    <label class="check"><input id="rpMode" type="checkbox"> Switch AI / Live presence</label>
+    <p class="muted small">“Interrupt” is always allowed. A phone can never turn on this device's microphone or camera, open Security settings, or read your documents' contents or memory.</p>
+  </div>
+  <div class="panel"><h3>Pair a device</h3>
+    <p class="muted small">You must unlock as the owner (password or biometrics). The code is six digits, expires after two minutes and works once.</p>
+    <button id="pairBtn" class="primary" disabled>Pair a device</button>
+    <div id="pairBox" class="hidden" style="margin-top:12px;text-align:center">
+      <div id="pairCode" style="font-size:40px;letter-spacing:.2em;font-weight:700;color:var(--c);text-shadow:0 0 16px var(--c)"></div>
+      <div id="pairLeft" class="muted small"></div>
+      <p class="muted small">On your phone open the link below (or go to <b>/remote.html</b> on your site) and enter the code.</p>
+      <div class="row"><input id="pairLink" type="text" readonly><button id="pairCopy">Copy</button></div>
+      <button id="pairCancel" style="margin-top:8px">Cancel code</button>
+    </div>
+  </div>
+  <div class="panel"><h3>Paired devices</h3><div id="devList"></div><button id="devAll" class="danger">Remove all devices</button></div>
+</section>
+
+<!-- DASH -->
+<section class="screen" id="s-dash">
+  <div class="panel"><h2>Owner dashboard</h2>
+    <div id="stats" class="stats"></div>
+    <h3>Capability check (live)</h3><div id="caps"></div>
+  </div>
+</section>
+</main>
+
+<nav id="tabs">
+  <button data-go="home">⌂<span>Home</span></button>
+  <button data-go="stage">◈<span>Echo</span></button>
+  <button data-go="chat">💬<span>Chat</span></button>
+  <button data-go="docs">▤<span>Docs</span></button>
+  <button id="moreBtn">⋯<span>More</span></button>
+</nav>
+<div id="toast"></div>
+<script type="module" src="app.js?v=9"></script>
+<script>document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('#csNav,#csHome,#czBtn,#czBtn2');if(!t)return;setTimeout(function(){if(!window.echoCharStudio){alert('Character Studio did not load. app.js on your site is still the OLD file or the app failed to start ('+(window.__echoBootError||'no error recorded')+'). Upload the newest app.js, charstudio.js, rb-avatar.js and server.js, then reload.');}},400);},true);window.addEventListener('error',function(e){window.__echoBootError=(e.message||'')+' '+(e.filename||'').split('/').pop();});window.addEventListener('unhandledrejection',function(e){window.__echoBootError=String(e.reason&&e.reason.message||e.reason);});</script>
+<script src="live-display.js"></script>
+<script src="studio.js"></script>
+<script>(function(){var box,n=0,err='';
+addEventListener('error',function(e){var t=e.target;err=e.message||(t&&t.src?'Could not load '+t.src:err)},true);
+function show(h,t){if(!box){box=document.createElement('div');box.style.cssText='position:fixed;left:16px;right:16px;top:30%;z-index:10000;background:#0b1626;color:#e8f4ff;border-radius:16px;padding:20px;text-align:center;font:16px system-ui;overflow-wrap:anywhere';document.body.append(box)}box.textContent=h+' '+t}
+var timer=setInterval(function(){n++;if(window.__echoBoot){clearInterval(timer);if(box)box.remove();return}
+if(n===8)show('Still loading ECHO…','A slow connection can take a minute.');
+if(n===45){show('ECHO has not started.','Checking why…');
+Promise.all(['three','three/addons/loaders/GLTFLoader.js','./remote-display.js','./conversation.js','./multi-speech.js','./customizer.js','./charstudio.js','./rb-avatar.js'].map(function(u){return import(u).then(function(){return ''},function(e){return u+': '+e.message})})).then(function(r){if(!window.__echoBoot)show('ECHO has not started. Screenshot this:',r.filter(Boolean).join(' | ')||err||'Files load, so it is still downloading or stopped while starting.')})}},1000)})();</script>
+</body>
+</html>

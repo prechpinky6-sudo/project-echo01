@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>ECHO Live</title>
+<style>body{background:#02060d;color:#e8f4ff;font:16px system-ui;margin:0;padding:12px;text-align:center}video{width:100%;max-height:68vh;background:#000}input,button{font:inherit;padding:12px;border-radius:10px;margin:4px}</style>
+<p style="background:#4a3200;padding:8px;border-radius:8px">AI DIGITAL CHARACTER: you are not watching a live human.</p>
+<b id="st">Not connected</b> <span id="n"></span><br><video id="v" autoplay muted playsinline></video><p id="cap"></p>
+<div id="f"><input id="name" placeholder="Your name"><button id="join">Ask to join</button></div><button id="snd">Turn sound on</button>
+<script>
+const $=i=>document.getElementById(i);let key,pc,timer,sound=false,muted=false,out=[];
+const post=async b=>{const r=await fetch('/api/live/view',{method:'POST',body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{status:r.status});return j};
+const stop=t=>{clearTimeout(timer);pc?.close();pc=null;$('v').srcObject=null;speechSynthesis?.cancel();$('st').textContent=t;$('n').textContent='';$('cap').textContent=''};
+function onData(m){if('muted'in m){muted=m.muted;if(muted)speechSynthesis.cancel()}if(m.hush)speechSynthesis.cancel();if(m.say){$('cap').textContent=m.say.t;if(sound&&!muted){const u=new SpeechSynthesisUtterance(m.say.t);u.lang=m.say.lang;u.rate=m.say.rate;speechSynthesis.speak(u)}}}
+let ice;
+async function handle(m){
+ if(m.sdp){pc=new RTCPeerConnection({iceServers:ice});pc.ontrack=e=>$('v').srcObject=e.streams[0];pc.ondatachannel=e=>e.channel.onmessage=x=>onData(JSON.parse(x.data));
+  pc.onicecandidate=e=>e.candidate&&out.push({ice:e.candidate});
+  pc.onconnectionstatechange=()=>$('st').textContent={connected:'● LIVE',failed:'Could not connect on this network'}[pc.connectionState]||'Connecting…';
+  await pc.setRemoteDescription(m.sdp);await pc.setLocalDescription();out.push({sdp:pc.localDescription})}
+ else if(m.ice&&pc)await pc.addIceCandidate(m.ice).catch(()=>{})}
+async function loop(){try{const j=await post({key,data:out.shift()});if(j.ok){ice=j.iceServers;$('n').textContent=j.count+' watching';for(const m of j.out)await handle(m)}else $('st').textContent='Waiting for the owner to allow you…'}catch(e){if(e.status)return stop(e.message)}timer=setTimeout(loop,out.length?200:1000)}
+$('join').onclick=async()=>{try{key=(await post({invite:location.hash.slice(1)||'none',name:$('name').value})).key;$('f').hidden=true;loop()}catch(e){$('st').textContent=e.message}};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Turn sound off':'Turn sound on';if(sound)speechSynthesis.speak(new SpeechSynthesisUtterance('Sound on'));else speechSynthesis.cancel()};
+</script>

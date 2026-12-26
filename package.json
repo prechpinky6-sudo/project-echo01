@@ -1,0 +1,9 @@
+{
+  "name": "project-echo",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PROJECT ECHO — holographic digital human with secure remote control",
+  "scripts": { "start": "node server.js", "test": "node test-conversation.mjs && node test-remote.mjs" },
+  "engines": { "node": ">=18" }
+}
