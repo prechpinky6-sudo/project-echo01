@@ -137,8 +137,17 @@
     <p class="muted small" id="voiceInfo"></p>
   </div>
   <div class="panel"><h3>Voice cloning</h3>
-    <p class="muted small"><b>Not available in Stage 1.</b> Cloning needs a speech model that cannot run free in a browser. When added it will require your recorded consent sample, work only for your own voice, and I will tell you the cost first. Today you choose from voices installed on your device.</p>
-    <button disabled>Clone my voice (Stage 3)</button>
+    <p class="muted small">Clone <b>your own</b> voice with <b>ElevenLabs</b>. You need your own ElevenLabs API key. Cloning usually needs a paid ElevenLabs plan, and every spoken reply uses your ElevenLabs credits. Your recording is sent to ElevenLabs only when you tap <b>Create my cloned voice</b>. Your key stays in this browser only.</p>
+    <label>ElevenLabs API key <input id="elKey" type="password" autocomplete="off" placeholder="paste your key"></label>
+    <div class="row wrap"><button id="elCheck">Save &amp; check my plan</button></div>
+    <p class="muted small" id="elPlan"></p>
+    <p class="muted small"><b>Record about 1 minute</b> in a quiet room. Read this aloud in your normal voice: “Hello, this is my voice. I am recording a sample so that ECHO can speak like me. I will talk clearly, at a natural speed, with a few questions and a few exciting moments too.”</p>
+    <div class="row wrap"><button id="elRec">● Record</button><button id="elFileBtn">Or choose an audio file</button><input id="elFile" type="file" accept="audio/*" hidden></div>
+    <p class="muted small" id="elSample">No sample yet.</p>
+    <label class="check"><input id="elConsent" type="checkbox"> This is my own voice and I agree that this recording is sent to ElevenLabs to create a cloned voice.</label>
+    <div class="row wrap"><button id="elMake" class="primary" disabled>Create my cloned voice</button><button id="elDel">Delete cloned voice</button></div>
+    <label class="check"><input id="elUse" type="checkbox"> Speak with my cloned voice</label>
+    <p class="muted small" id="elStatus"></p>
   </div>
 </section>
 
@@ -264,7 +273,7 @@
   <button id="moreBtn">⋯<span>More</span></button>
 </nav>
 <div id="toast"></div>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 <script>document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('#csNav,#csHome,#czBtn,#czBtn2');if(!t)return;setTimeout(function(){if(!window.echoCharStudio){alert('Character Studio did not load. app.js on your site is still the OLD file or the app failed to start ('+(window.__echoBootError||'no error recorded')+'). Upload the newest app.js, charstudio.js, rb-avatar.js and server.js, then reload.');}},400);},true);window.addEventListener('error',function(e){window.__echoBootError=(e.message||'')+' '+(e.filename||'').split('/').pop();});window.addEventListener('unhandledrejection',function(e){window.__echoBootError=String(e.reason&&e.reason.message||e.reason);});</script>
 <script src="live-display.js"></script>
 <script src="studio.js"></script>

@@ -7,6 +7,7 @@ import { isUserSpeech } from './conversation.js';
 import { MultiRec, textLang } from './multi-speech.js';
 import { createCustomizer } from './customizer.js';
 import { createStudio } from './charstudio.js';
+import * as VC from './voiceclone.js';
 
 /* ============ utils ============ */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -269,21 +270,23 @@ function pitchFor(v) { // when no voice of the right gender exists, shift pitch 
   const g = charGender(), p = settings.pitch; if (!g || (settings.voiceURI && v && v.voiceURI === settings.voiceURI)) return p;
   const nm = v ? v.name + ' ' + v.voiceURI : ''; if (g === 'm') return MALE_RE.test(nm) ? p : Math.max(.1, p * .72); return MALE_RE.test(nm) && !FEMALE_RE.test(nm) ? Math.min(2, p * 1.3) : p;
 }
+const cloneActive = () => !!(settings.cloneOn && secrets.elKey && secrets.elVoiceId);
 function pickVoice() { return voices.find(v => v.voiceURI === settings.voiceURI) || voices.find(v => v.lang === settings.lang) || voices.find(v => v.lang.startsWith(settings.lang.slice(0, 2))) || null; }
-function stopSpeaking() { llmAbort?.abort(); llmAbort = null; if (speakRes) saidEnd = performance.now(); const r = speakRes; speakRes = null; if (synth) synth.cancel(); lip.active = false; dispatchEvent(new Event('echo:hush')); if (state === 'speaking') setState('idle'); if (r) r(); }
+function stopSpeaking() { VC.stopClone(); llmAbort?.abort(); llmAbort = null; if (speakRes) saidEnd = performance.now(); const r = speakRes; speakRes = null; if (synth) synth.cancel(); lip.active = false; dispatchEvent(new Event('echo:hush')); if (state === 'speaking') setState('idle'); if (r) r(); }
 function speakAsync(text) {
   stopSpeaking();
   const clean = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim(); if (!clean) return Promise.resolve();
   return new Promise(res => {
     speakRes = res; said = clean; saidParts = ''; setState('speaking');
     const parts = clean.match(/[^.!?\n。！？]+[.!?。！？]*\s*/g) || [clean]; let i = 0;
-    const finish = () => { if (speakRes !== res) return; speakRes = null; saidEnd = performance.now(); lip.active = false; setState(handsFree ? 'listening' : 'idle'); res(); };
+    let cloneBad = false; const finish = () => { if (speakRes !== res) return; speakRes = null; saidEnd = performance.now(); lip.active = false; setState(handsFree ? 'listening' : 'idle'); res(); };
     const startLip = (t) => { saidParts += t; dispatchEvent(new CustomEvent('echo:say', { detail: { t, lang: settings.lang, rate: settings.rate } })); lip.text = t.toLowerCase(); lip.aIdx = 0; lip.aT = performance.now(); lip.cps = 14 * settings.rate; lip.active = true; };
     if (!synth || settings.mute) { // silent captions-only mode: simulate timing so the avatar still "speaks"
       const step = () => { if (speakRes !== res) return; if (i >= parts.length) return finish(); const t = parts[i++]; startLip(t); setTimeout(step, t.length / (14 * settings.rate) * 1000 + 150); }; step(); return;
     }
     const next = () => {
       if (speakRes !== res) return; if (i >= parts.length) return finish();
+      if (cloneActive() && !cloneBad) { const t0 = parts[i++]; VC.playClone(secrets.elKey, secrets.elVoiceId, t0, d => { startLip(t0); if (d > .3) lip.cps = clamp(t0.length / d, 6, 30); beat = 1; }, () => speakRes !== res).then(ok => { if (speakRes !== res) return; lip.active = false; if (!ok) { cloneBad = true; toast('Cloned voice failed (' + (VC.playClone.lastError || 'unknown') + '). Using the phone voice.'); i--; } next(); }); return; }
       const t = parts[i++], u = new SpeechSynthesisUtterance(t), lg = speechLang(clean), v = voiceFor(lg); if (v) u.voice = v; u.lang = v ? v.lang : lg; u.rate = settings.rate; u.pitch = pitchFor(v);
       let wd = null, moved = false; // a voice engine that stalls must never leave ECHO stuck "speaking" (that would mute the microphone for good)
       const advance = () => { if (moved) return; moved = true; clearTimeout(wd); lip.active = false; next(); };
@@ -650,7 +653,7 @@ function renderIdentity() {
 }
 function renderSecurity() {
   $('#pinState').textContent = vaultMeta() ? 'on · data encrypted' : 'off'; $('#pinState').className = 'tag' + (vaultMeta() ? ' ok' : ''); $('#bioState').textContent = hasBio() ? 'enabled' : 'off'; $('#bioState').className = 'tag' + (hasBio() ? ' ok' : '');
-  $('#llmUrl').value = secrets.url || ''; $('#llmModel').value = secrets.model || ''; $('#llmKey').value = secrets.key || ''; renderMem(); renderDisc();
+  $('#llmUrl').value = secrets.url || ''; $('#llmModel').value = secrets.model || ''; $('#llmKey').value = secrets.key || ''; if ($('#elKey')) { $('#elKey').value = secrets.elKey || ''; $('#elUse').checked = !!settings.cloneOn; if ($('#elStatus')) $('#elStatus').textContent = secrets.elVoiceId ? 'You have a cloned voice saved.' : 'No cloned voice yet.'; } renderMem(); renderDisc();
 }
 const caps = () => [
   ['3D rendering (WebGL)', hasGL ? 'y' : 'n', hasGL ? 'Working' : 'Missing — hologram cannot render'],
@@ -709,6 +712,20 @@ function wire() {
   $('#memList').onclick = async e => { const id = e.target.dataset.mem; if (!id) return; memory = memory.filter(m => m.id !== id); await store.set('memory', memory); renderMem(); };
   $('#memClear').onclick = async () => { memory = []; await store.set('memory', memory); renderMem(); };
   $('#llmSave').onclick = async () => { secrets = { ...secrets, url: $('#llmUrl').value.trim(), model: $('#llmModel').value.trim(), key: $('#llmKey').value.trim() }; await store.set('secrets', secrets); toast(vaultMeta() ? 'Saved (encrypted).' : 'Saved. Tip: set a password to encrypt the key.'); };
+  /* voice cloning (ElevenLabs) */
+  { let sample = null, recorder = null, recTimer = 0; const planEl = $('#elPlan'), stEl = $('#elStatus'), smEl = $('#elSample'), mk = $('#elMake');
+    const refresh = () => { $('#elUse').checked = !!settings.cloneOn; stEl.textContent = secrets.elVoiceId ? 'You have a cloned voice saved.' : 'No cloned voice yet.'; mk.disabled = !(sample && $('#elConsent').checked && (secrets.elKey || $('#elKey').value.trim())); };
+    const setSample = (b, sec) => { sample = b; smEl.textContent = b ? 'Sample ready: ' + Math.round(sec) + ' seconds' + (sec < 30 ? ' (short: 1 minute or more clones better)' : '') + '.' : 'No sample yet.'; refresh(); };
+    const saveKey = async () => { const k = $('#elKey').value.trim(); if (k !== (secrets.elKey || '')) { secrets = { ...secrets, elKey: k }; await store.set('secrets', secrets); } return k; };
+    $('#elCheck').onclick = async () => { const k = await saveKey(); if (!k) return toast('Paste your ElevenLabs key first.'); planEl.textContent = 'Checking…'; try { const p = await VC.checkKey(k); planEl.textContent = 'Key works. Plan: ' + p.tier + '. ' + (p.canClone ? 'Your plan allows voice cloning.' : 'Your plan does NOT allow voice cloning, so you would need to upgrade on the ElevenLabs website.') + ' Credits left this month: ' + p.left + ' of ' + p.limit + '.'; } catch (e) { planEl.textContent = 'Could not check the key: ' + e.message; } refresh(); };
+    $('#elRec').onclick = async () => { const b = $('#elRec'); try { if (!recorder) { recorder = VC.createRecorder(); await recorder.start(); b.textContent = '■ Stop'; recTimer = setInterval(() => smEl.textContent = 'Recording… ' + Math.round(recorder.seconds) + ' s', 500); } else { const r = recorder; recorder = null; clearInterval(recTimer); b.textContent = '● Record'; smEl.textContent = 'Processing…'; const raw = await r.stop(), w = await VC.toWav(raw); setSample(w.blob, w.seconds); } } catch (e) { recorder = null; clearInterval(recTimer); b.textContent = '● Record'; smEl.textContent = 'Recording failed: ' + e.message; } };
+    $('#elFileBtn').onclick = () => $('#elFile').click();
+    $('#elFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; smEl.textContent = 'Processing…'; try { const w = await VC.toWav(f); setSample(w.blob, w.seconds); } catch (er) { smEl.textContent = 'Could not read that audio file: ' + er.message; } };
+    $('#elConsent').onchange = refresh; $('#elKey').oninput = refresh;
+    mk.onclick = async () => { const k = await saveKey(); if (!k || !sample || !$('#elConsent').checked) return; mk.disabled = true; stEl.textContent = 'Creating your voice…'; try { if (secrets.elVoiceId) { try { await VC.deleteVoice(k, secrets.elVoiceId); } catch { } } const id = await VC.cloneVoice(k, (settings.owner || 'My') + ' ECHO voice', sample); secrets = { ...secrets, elVoiceId: id }; await store.set('secrets', secrets); settings.cloneOn = true; saveSettings(); stEl.textContent = 'Done. Your cloned voice is ready and switched on.'; toast('Cloned voice created.'); } catch (e) { stEl.textContent = 'Could not create the voice: ' + e.message; } refresh(); };
+    $('#elDel').onclick = async () => { if (!secrets.elVoiceId) return toast('No cloned voice to delete.'); try { if (secrets.elKey) await VC.deleteVoice(secrets.elKey, secrets.elVoiceId); } catch (e) { stEl.textContent = 'ElevenLabs could not delete it (' + e.message + '). Removed from ECHO only.'; } secrets = { ...secrets, elVoiceId: '' }; await store.set('secrets', secrets); settings.cloneOn = false; saveSettings(); refresh(); };
+    $('#elUse').onchange = e => { if (e.target.checked && !(secrets.elKey && secrets.elVoiceId)) { e.target.checked = false; return toast('Create your cloned voice first.'); } settings.cloneOn = e.target.checked; saveSettings(); };
+    $('#elKey').value = secrets.elKey || ''; refresh(); }
   $('#llmTest').onclick = async () => { await $('#llmSave').onclick(); try { toast('Reply: ' + (await llm('Say "connected" in one word.', [])).slice(0, 60)); } catch (e) { toast('Connection failed: ' + e.message + ' (CORS? For Ollama set OLLAMA_ORIGINS)'); } };
   $('#eraseAll').onclick = async () => { if (!confirm('Erase ALL Echo data (settings, history, documents, model, photos) on this device?')) return; Object.keys(localStorage).filter(k => k.startsWith('echo.')).forEach(k => localStorage.removeItem(k)); await idb.clear().catch(() => { }); location.reload(); };
   wireRemote();
