@@ -270,6 +270,12 @@ function pitchFor(v) { // when no voice of the right gender exists, shift pitch 
   const g = charGender(), p = settings.pitch; if (!g || (settings.voiceURI && v && v.voiceURI === settings.voiceURI)) return p;
   const nm = v ? v.name + ' ' + v.voiceURI : ''; if (g === 'm') return MALE_RE.test(nm) ? p : Math.max(.1, p * .72); return MALE_RE.test(nm) && !FEMALE_RE.test(nm) ? Math.min(2, p * 1.3) : p;
 }
+const HOST = /github\.io$/.test(location.hostname) ? 'https://project-echo-4srn.onrender.com' : '';
+const hostBase = () => (settings.serverBase || HOST).replace(/\/$/, '');
+let guestCfg = null; // what the shared ECHO server offers to visitors (AI brain, voice)
+async function loadGuestCfg() { try { const ac = new AbortController(); setTimeout(() => ac.abort(), 9000); const r = await fetch(hostBase() + '/api/config', { signal: ac.signal }); const j = r.ok ? await r.json() : null; guestCfg = j && j.guest ? j : null; } catch { guestCfg = null; } const lb = $('#elHostedRow'); if (lb) lb.classList.toggle('hidden', !(guestCfg && guestCfg.tts)); }
+const personalLLM = () => settings.brain === 'llm' && !!(secrets.url && secrets.model), hostedLLM = () => !personalLLM() && !!guestCfg;
+const hostedVoice = () => !!(guestCfg && guestCfg.tts) && settings.hostedVoice !== false && !(guestCfg.ttsOnly && charGender() && guestCfg.ttsOnly !== charGender());
 const cloneActive = () => !!(settings.cloneOn && secrets.elKey && secrets.elVoiceId);
 function pickVoice() { return voices.find(v => v.voiceURI === settings.voiceURI) || voices.find(v => v.lang === settings.lang) || voices.find(v => v.lang.startsWith(settings.lang.slice(0, 2))) || null; }
 function stopSpeaking() { VC.stopClone(); llmAbort?.abort(); llmAbort = null; if (speakRes) saidEnd = performance.now(); const r = speakRes; speakRes = null; if (synth) synth.cancel(); lip.active = false; dispatchEvent(new Event('echo:hush')); if (state === 'speaking') setState('idle'); if (r) r(); }
@@ -286,7 +292,7 @@ function speakAsync(text) {
     }
     const next = () => {
       if (speakRes !== res) return; if (i >= parts.length) return finish();
-      if (cloneActive() && !cloneBad) { const t0 = parts[i++]; VC.playClone(secrets.elKey, secrets.elVoiceId, t0, d => { startLip(t0); if (d > .3) lip.cps = clamp(t0.length / d, 6, 30); beat = 1; }, () => speakRes !== res).then(ok => { if (speakRes !== res) return; lip.active = false; if (!ok) { cloneBad = true; toast('Cloned voice failed (' + (VC.playClone.lastError || 'unknown') + '). Using the phone voice.'); i--; } next(); }); return; }
+      if ((cloneActive() || hostedVoice()) && !cloneBad) { const t0 = parts[i++]; (cloneActive() ? VC.playClone(secrets.elKey, secrets.elVoiceId, t0, d => { startLip(t0); if (d > .3) lip.cps = clamp(t0.length / d, 6, 30); beat = 1; }, () => speakRes !== res) : VC.playServer(hostBase(), secrets.remoteAccess, charGender(), t0, d => { startLip(t0); if (d > .3) lip.cps = clamp(t0.length / d, 6, 30); beat = 1; }, () => speakRes !== res)).then(ok => { if (speakRes !== res) return; lip.active = false; if (!ok) { cloneBad = true; toast('Cloned voice failed (' + (VC.playClone.lastError || 'unknown') + '). Using the phone voice.'); i--; } next(); }); return; }
       const t = parts[i++], u = new SpeechSynthesisUtterance(t), lg = speechLang(clean), v = voiceFor(lg); if (v) u.voice = v; u.lang = v ? v.lang : lg; u.rate = settings.rate; u.pitch = pitchFor(v);
       let wd = null, moved = false; // a voice engine that stalls must never leave ECHO stuck "speaking" (that would mute the microphone for good)
       const advance = () => { if (moved) return; moved = true; clearTimeout(wd); lip.active = false; next(); };
@@ -529,7 +535,7 @@ async function send(text) {
 }
 async function think(q) {
   const ctx = retrieve(q);
-  if (settings.brain === 'llm' && secrets.url && secrets.model) return llm(q, ctx);
+  if (personalLLM() || hostedLLM()) return llm(q, ctx);
   return offline(q, ctx);
 }
 function offline(q, ctx) {
@@ -552,8 +558,10 @@ async function llm(q, ctx) {
   const sys = `You are ${settings.name}, an AI digital representative of ${ownerName()}. You are an AI: never claim to be ${ownerName()} or a human, and say so if asked. Your replies are spoken aloud: answer concisely in plain text, no markdown, in the language the user speaks. If you are not sure or do not know, say so plainly — never invent facts, figures, quotes or sources. When CONTEXT excerpts from uploaded documents are provided, rely on them and name the document; if they do not contain the answer, say it is not in the materials.` +
     (settings.memoryOn && memory.length ? '\nFacts the user asked you to remember: ' + memory.map(m => m.text).join('; ') : '') + (ctx.length ? '\nCONTEXT:\n' + ctx.map(x => `[${x.d.name} · ${x.c.title}]\n${x.c.text.slice(0, 1500)}`).join('\n\n') : '');
   const msgs = [{ role: 'system', content: sys + (anyLang() ? '\nReply in the same language and native script as the latest user message, even if the language changed. If it mixes languages, mix naturally. Do not translate unless asked.' : '') }, ...session.messages.slice(-14).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.cut !== undefined ? m.cut + ' [interrupted by the user]' : m.text }))];
-  llmAbort = new AbortController(); const r = await fetch(secrets.url.replace(/\/$/, '') + '/chat/completions', { signal: llmAbort.signal, method: 'POST', headers: { 'Content-Type': 'application/json', ...(secrets.key ? { Authorization: 'Bearer ' + secrets.key } : {}) }, body: JSON.stringify({ model: secrets.model, messages: msgs, temperature: .3 }) });
-  if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error('empty reply'); return t.trim();
+  llmAbort = new AbortController(); const shared = !personalLLM();
+  const r = shared ? await fetch(hostBase() + '/api/chat', { signal: llmAbort.signal, method: 'POST', headers: { 'Content-Type': 'application/json', ...(secrets.remoteAccess ? { 'X-Echo-Token': secrets.remoteAccess } : {}) }, body: JSON.stringify({ messages: msgs, stream: false, maxTokens: 400 }) })
+    : await fetch(secrets.url.replace(/\/$/, '') + '/chat/completions', { signal: llmAbort.signal, method: 'POST', headers: { 'Content-Type': 'application/json', ...(secrets.key ? { Authorization: 'Bearer ' + secrets.key } : {}) }, body: JSON.stringify({ model: secrets.model, messages: msgs, temperature: .3 }) });
+  if (!r.ok) { let m = ''; if (shared) { try { m = (await r.json()).error; } catch { } } throw new Error(m || 'HTTP ' + r.status); } const j = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error('empty reply'); return t.trim();
 }
 
 /* ============ security ============ */
@@ -653,7 +661,7 @@ function renderIdentity() {
 }
 function renderSecurity() {
   $('#pinState').textContent = vaultMeta() ? 'on · data encrypted' : 'off'; $('#pinState').className = 'tag' + (vaultMeta() ? ' ok' : ''); $('#bioState').textContent = hasBio() ? 'enabled' : 'off'; $('#bioState').className = 'tag' + (hasBio() ? ' ok' : '');
-  $('#llmUrl').value = secrets.url || ''; $('#llmModel').value = secrets.model || ''; $('#llmKey').value = secrets.key || ''; if ($('#elKey')) { $('#elKey').value = secrets.elKey || ''; $('#elUse').checked = !!settings.cloneOn; if ($('#elStatus')) $('#elStatus').textContent = secrets.elVoiceId ? 'You have a cloned voice saved.' : 'No cloned voice yet.'; } renderMem(); renderDisc();
+  $('#llmUrl').value = secrets.url || ''; $('#llmModel').value = secrets.model || ''; $('#llmKey').value = secrets.key || ''; if ($('#elKey')) { $('#elKey').value = secrets.elKey || ''; $('#elUse').checked = !!settings.cloneOn; $('#elHosted').checked = settings.hostedVoice !== false; if ($('#elStatus')) $('#elStatus').textContent = secrets.elVoiceId ? 'You have a cloned voice saved.' : 'No cloned voice yet.'; } renderMem(); renderDisc();
 }
 const caps = () => [
   ['3D rendering (WebGL)', hasGL ? 'y' : 'n', hasGL ? 'Working' : 'Missing — hologram cannot render'],
@@ -724,6 +732,7 @@ function wire() {
     $('#elConsent').onchange = refresh; $('#elKey').oninput = refresh;
     mk.onclick = async () => { const k = await saveKey(); if (!k || !sample || !$('#elConsent').checked) return; mk.disabled = true; stEl.textContent = 'Creating your voice…'; try { if (secrets.elVoiceId) { try { await VC.deleteVoice(k, secrets.elVoiceId); } catch { } } const id = await VC.cloneVoice(k, (settings.owner || 'My') + ' ECHO voice', sample); secrets = { ...secrets, elVoiceId: id }; await store.set('secrets', secrets); settings.cloneOn = true; saveSettings(); stEl.textContent = 'Done. Your cloned voice is ready and switched on.'; toast('Cloned voice created.'); } catch (e) { stEl.textContent = 'Could not create the voice: ' + e.message; } refresh(); };
     $('#elDel').onclick = async () => { if (!secrets.elVoiceId) return toast('No cloned voice to delete.'); try { if (secrets.elKey) await VC.deleteVoice(secrets.elKey, secrets.elVoiceId); } catch (e) { stEl.textContent = 'ElevenLabs could not delete it (' + e.message + '). Removed from ECHO only.'; } secrets = { ...secrets, elVoiceId: '' }; await store.set('secrets', secrets); settings.cloneOn = false; saveSettings(); refresh(); };
+    $('#elHosted').onchange = e => { settings.hostedVoice = e.target.checked; saveSettings(); };
     $('#elUse').onchange = e => { if (e.target.checked && !(secrets.elKey && secrets.elVoiceId)) { e.target.checked = false; return toast('Create your cloned voice first.'); } settings.cloneOn = e.target.checked; saveSettings(); };
     $('#elKey').value = secrets.elKey || ''; refresh(); }
   $('#llmTest').onclick = async () => { await $('#llmSave').onclick(); try { toast('Reply: ' + (await llm('Say "connected" in one word.', [])).slice(0, 60)); } catch (e) { toast('Connection failed: ' + e.message + ' (CORS? For Ollama set OLLAMA_ORIGINS)'); } };
@@ -812,6 +821,7 @@ function wireRemote() {
 async function boot() {
   window.__echoBoot = true;
   bindSettings(); wire(); resize(); setAvatar(buildProcedural());
+  loadGuestCfg();
   if (synth) { loadVoices(); setTimeout(loadVoices, 600); }
   avatarRoot.visible = false; // no placeholder flash while the real character loads (renderDisc shows it again)
   try { await loadPreferred(); } catch (e) { $('#modelInfo').textContent = 'The built-in 3D character could not be loaded: ' + (e.message || e) + '\nUpload echo-character.glb next to index.html (and the new server.js), then reload.'; toast('3D character not found on the server (' + (e.message || e) + '). Showing the simple figure.'); }

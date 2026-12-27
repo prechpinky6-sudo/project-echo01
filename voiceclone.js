@@ -20,9 +20,8 @@ export async function ttsBlob(key, id, text) {
 /* playing one sentence in the cloned voice; resolves true when it finished, false when it could not play */
 let cur = null;
 export function stopClone() { if (cur) { try { cur.pause(); } catch { } cur.onended = cur.onerror = null; const u = cur.src; cur = null; try { URL.revokeObjectURL(u); } catch { } } }
-export function playClone(key, id, text, onStart, cancelled) {
-  return new Promise(async res => {
-    let blob; try { blob = await ttsBlob(key, id, text); } catch (e) { playClone.lastError = e.message; return res(false); }
+function playBlob(blob, onStart, cancelled) {
+  return new Promise(res => {
     if (cancelled()) return res(true);
     stopClone(); const a = new Audio(URL.createObjectURL(blob)); cur = a;
     const done = ok => { if (cur === a) { stopClone(); } res(ok); };
@@ -30,6 +29,18 @@ export function playClone(key, id, text, onStart, cancelled) {
     a.onplaying = () => onStart && onStart(a.duration);
     a.play().catch(e => { playClone.lastError = e.message; done(false); });
   });
+}
+export async function playClone(key, id, text, onStart, cancelled) {
+  let blob; try { blob = await ttsBlob(key, id, text); } catch (e) { playClone.lastError = e.message; return false; }
+  return playBlob(blob, onStart, cancelled);
+}
+/* the shared ECHO voice: the owner's server holds the voice key, so visitors need none */
+export async function playServer(base, token, gender, text, onStart, cancelled) {
+  let blob; try {
+    const r = await fetch(base + '/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Echo-Token': token } : {}) }, body: JSON.stringify({ text, gender }) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch { } throw new Error(m || 'HTTP ' + r.status); } blob = await r.blob();
+  } catch (e) { playClone.lastError = e.message; return false; }
+  return playBlob(blob, onStart, cancelled);
 }
 
 /* recording: any browser format -> 16-bit mono WAV at 22.05 kHz, which cloning services accept */
